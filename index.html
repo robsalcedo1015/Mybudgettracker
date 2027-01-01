@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monthly Budget &amp; MTD Travel Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    @keyframes floatBot {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    @keyframes waveArm {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(-18deg); }
+    }
+    @keyframes talkMouth {
+      0%, 100% { transform: scaleY(1); }
+      50% { transform: scaleY(0.35); }
+    }
+    .bot-float { animation: floatBot 3s ease-in-out infinite; }
+    .bot-arm { transform-origin: 72px 58px; animation: waveArm 2.2s ease-in-out infinite; }
+    .bot-talk .mouth { transform-origin: 50px 44px; animation: talkMouth 0.25s ease-in-out infinite; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans pb-16">
+
+  <div class="max-w-6xl mx-auto p-4 md:p-6 space-y-6">
+    <!-- Toast Notification -->
+    <div id="toast" class="hidden fixed bottom-5 right-5 bg-emerald-600 text-white text-sm font-medium px-4 py-3 rounded-xl shadow-xl z-50 transition"></div>
+
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-slate-900 border border-slate-800 rounded-2xl p-5">
+      <div>
+        <h1 class="text-2xl font-bold text-white">Monthly Budget &amp; MTD Tracker</h1>
+        <p class="text-sm text-slate-400">Set monthly budgets per category, log daily expenses, and track month-to-date actuals &amp; trends</p>
+      </div>
+      <div class="flex flex-wrap gap-3 items-center">
+        <div class="flex items-center gap-2 bg-slate-800 rounded-xl px-3 py-2 border border-slate-700">
+          <div>
+            <label for="monthPicker" class="block text-[11px] text-slate-400">Active Month</label>
+            <input id="monthPicker" type="month" onchange="changeMonth(this.value)" class="bg-transparent text-sm font-semibold text-white outline-none" />
+          </div>
+          <button onclick="copyPreviousMonthBudget()" title="Copy budget amounts from the previous month" class="bg-slate-700 hover:bg-slate-600 text-xs text-white font-medium px-2.5 py-1.5 rounded-lg transition whitespace-nowrap">
+            Copy Prev Month
+          </button>
+        </div>
+        <div class="bg-slate-800 rounded-xl px-4 py-2 border border-slate-700">
+          <div class="text-[11px] text-slate-400">USD to PHP Rate</div>
+          <div class="flex items-center gap-2">
+            <span id="fxRateDisplay" class="text-base font-bold text-emerald-400">₱64.36</span>
+            <button onclick="fetchFxRate()" class="text-[11px] bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-0.5 rounded-md">Refresh</button>
+          </div>
+          <div id="fxUpdated" class="text-[10px] text-slate-400">Baseline: Dec 31, 2026</div>
+        </div>
+        <button onclick="openAddCatModal()" class="bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold px-4 py-3 rounded-xl shadow-lg transition">
+          + Add Category
+        </button>
+      </div>
+    </header>
+
+    <!-- Summary Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs text-slate-400">Total Monthly Budget</div>
+        <div id="totalBudgetUsd" class="text-2xl font-bold text-white mt-1">$0.00</div>
+        <div id="totalBudgetPhp" class="text-xs text-emerald-400">₱0.00</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs text-slate-400">Actual Expense (MTD)</div>
+        <div id="totalActualUsd" class="text-2xl font-bold text-amber-400 mt-1">$0.00</div>
+        <div id="totalActualPhp" class="text-xs text-slate-400">₱0.00</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs text-slate-400">Remaining Budget</div>
+        <div id="totalRemainingUsd" class="text-2xl font-bold text-emerald-400 mt-1">$0.00</div>
+        <div id="totalRemainingPct" class="text-xs text-slate-400">0% used</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <div class="text-xs text-slate-400">Emergency MTD</div>
+        <div id="emergencyMtdUsd" class="text-2xl font-bold text-sky-400 mt-1">$0.00</div>
+        <div id="emergencyMtdShare" class="text-xs text-slate-400">0% of budget</div>
+      </div>
+    </section>
+
+    <!-- Log Daily Expense Form -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+      <h2 class="text-lg font-semibold mb-3">Log Daily Expense (Updates MTD &amp; Trends Automatically)</h2>
+      <form onsubmit="logDailyExpense(event)" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Date</label>
+          <input id="dailyDate" type="date" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Category</label>
+          <select id="dailyCategory" required class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"></select>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Amount (USD)</label>
+          <input id="dailyAmount" type="number" step="0.01" min="0.01" required placeholder="e.g., 25.50" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Note (Optional)</label>
+          <input id="dailyNote" type="text" placeholder="e.g., Supermarket run" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+        </div>
+        <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded-xl text-sm transition">
+          + Add Daily Entry
+        </button>
+      </form>
+    </section>
+
+    <!-- Main Grid: Budget vs Actual Table + Bar Chart -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 class="text-lg font-semibold">Monthly Budget vs. Actual (MTD)</h2>
+          <div class="flex items-center gap-3">
+            <button onclick="copyPreviousMonthBudget()" class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-3 py-1 rounded-lg transition">
+              Copy Previous Month Budget
+            </button>
+            <button onclick="resetDefaults()" class="text-xs text-slate-400 hover:text-white underline">Reset Defaults</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="text-xs uppercase text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-2 pr-3">Category</th>
+                <th class="py-2 pr-3">Monthly Budget ($)</th>
+                <th class="py-2 pr-3">Actual MTD ($)</th>
+                <th class="py-2 pr-3">Actual MTD (₱)</th>
+                <th class="py-2 pr-3">Remaining ($)</th>
+                <th class="py-2 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="budgetTableBody" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col">
+        <h2 class="text-lg font-semibold mb-3">Budget vs. Actual MTD Chart</h2>
+        <div class="relative flex-1 min-h-[280px]">
+          <canvas id="budgetChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- NEW: Multi-Month Expense Trend Section -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-semibold">Category Spending Trends Over Time (All Logged Months)</h2>
+          <p class="text-xs text-slate-400">Tracks accumulated actual expenses per category across months to see if spending is increasing</p>
+        </div>
+        <span id="trendMonthsCount" class="text-xs bg-slate-800 border border-slate-700 text-slate-300 px-2.5 py-1 rounded-lg">0 months</span>
+      </div>
+
+      <div id="trendEmptyState" class="hidden py-8 text-center text-sm text-slate-400 bg-slate-950/50 rounded-xl border border-slate-800">
+        Log daily expenses across one or more months to see your category spending trend lines here.
+      </div>
+
+      <div id="trendChartContainer" class="relative h-72 w-full">
+        <canvas id="trendChart"></canvas>
+      </div>
+
+      <!-- Trend Badges -->
+      <div id="trendBadges" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+
+      <!-- Month-by-Month Accumulated Table -->
+      <div class="overflow-x-auto pt-2">
+        <table class="w-full text-xs text-left">
+          <thead id="trendTableHead" class="uppercase text-slate-400 border-b border-slate-800"></thead>
+          <tbody id="trendTableBody" class="divide-y divide-slate-800"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Daily Expense Log for Selected Month -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-semibold">Daily Expense Log (<span id="logMonthLabel"></span>)</h2>
+        <span id="logCount" class="text-xs text-slate-400">0 entries</span>
+      </div>
+      <div class="overflow-x-auto max-h-64 overflow-y-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="text-xs uppercase text-slate-400 border-b border-slate-800 sticky top-0 bg-slate-900">
+            <tr>
+              <th class="py-2 pr-3">Date</th>
+              <th class="py-2 pr-3">Category</th>
+              <th class="py-2 pr-3">Note</th>
+              <th class="py-2 pr-3">USD ($)</th>
+              <th class="py-2 pr-3">PHP (₱)</th>
+              <th class="py-2 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="dailyLogBody" class="divide-y divide-slate-800"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Flight Tracker + Analysis -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h2 class="text-lg font-semibold">United Airlines: MAJ → MNL (One-Way)</h2>
+            <p class="text-xs text-slate-400">Marshall Islands (Majuro) to Manila • Departure: <span class="text-white font-semibold">03.28.2027</span></p>
+          </div>
+          <a href="https://www.united.com/en/us/fsr/choose-flights?f=MAJ&amp;t=MNL&amp;d=2027-03-28&amp;tt=1&amp;at=1&amp;sc=7&amp;px=1&amp;taxng=1&amp;newHP=True&amp;clm=7&amp;st=bestmatches" target="_blank" rel="noopener" class="text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-lg shrink-0">
+            Check United
+          </a>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-slate-800/80 border border-slate-700 rounded-xl p-3">
+            <div class="text-xs text-slate-400">Logged Fare (USD)</div>
+            <div id="flightUsd" class="text-2xl font-bold text-white">$1,155.00</div>
+          </div>
+          <div class="bg-slate-800/80 border border-slate-700 rounded-xl p-3">
+            <div class="text-xs text-slate-400">Converted Fare (PHP)</div>
+            <div id="flightPhp" class="text-2xl font-bold text-emerald-400">₱74,335.80</div>
+          </div>
+        </div>
+        <form onsubmit="updateFlightFare(event)" class="flex gap-2">
+          <input id="flightInput" type="number" step="0.01" min="0" placeholder="Enter today's United fare (USD)" class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" required />
+          <button type="submit" class="bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold px-4 py-2 rounded-xl">Log Fare</button>
+        </form>
+        <ul id="flightHistory" class="text-xs text-slate-300 space-y-1 max-h-24 overflow-y-auto"></ul>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <h2 class="text-lg font-semibold">Budget &amp; MTD Analysis</h2>
+        <div id="analysisText" class="text-sm text-slate-300 space-y-2 leading-relaxed"></div>
+      </div>
+    </section>
+
+    <!-- Animated Person Chatbot -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+      <div class="flex flex-col md:flex-row gap-5 items-start">
+        <div class="flex flex-col items-center shrink-0 mx-auto md:mx-0">
+          <div id="botAvatar" class="bot-float bg-slate-800 border border-slate-700 rounded-full p-2 w-28 h-28 flex items-center justify-center">
+            <svg viewBox="0 0 100 100" class="w-24 h-24">
+              <rect x="30" y="58" width="40" height="32" rx="12" fill="#2563eb" />
+              <g class="bot-arm">
+                <rect x="70" y="58" width="12" height="24" rx="6" fill="#3b82f6" />
+                <circle cx="76" cy="54" r="6" fill="#f1c27d" />
+              </g>
+              <rect x="18" y="58" width="12" height="24" rx="6" fill="#3b82f6" />
+              <circle cx="50" cy="34" r="22" fill="#f1c27d" />
+              <path d="M28 32 Q50 4 72 32 Q66 16 50 16 Q34 16 28 32Z" fill="#1e293b" />
+              <rect x="35" y="28" width="12" height="8" rx="2" fill="none" stroke="#0f172a" stroke-width="2" />
+              <rect x="53" y="28" width="12" height="8" rx="2" fill="none" stroke="#0f172a" stroke-width="2" />
+              <line x1="47" y1="32" x2="53" y2="32" stroke="#0f172a" stroke-width="2" />
+              <circle cx="41" cy="32" r="2" fill="#0f172a" />
+              <circle cx="59" cy="32" r="2" fill="#0f172a" />
+              <ellipse class="mouth" cx="50" cy="44" rx="6" ry="3" fill="#7f1d1d" />
+            </svg>
+          </div>
+          <span class="text-xs text-slate-400 mt-2">Budget Coach Bot</span>
+        </div>
+        <div class="flex-1 w-full space-y-3">
+          <div id="chatLog" class="bg-slate-950 border border-slate-800 rounded-xl p-4 h-44 overflow-y-auto space-y-2 text-sm">
+            <div class="text-sky-300"><strong>Coach:</strong> Hi! I track your <em>monthly budget</em>, <em>actual MTD</em>, and <em>multi-month trends</em>. Ask me about <em>remaining</em>, <em>over</em> budget, <em>trend</em>, <em>flight</em>, or <em>rate</em>!</div>
+          </div>
+          <form onsubmit="sendChat(event)" class="flex gap-2">
+            <input id="chatInput" type="text" placeholder="Ask about your budget, MTD, or spending trend..." class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+            <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold px-4 py-2 rounded-xl">Ask</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Add Category Modal -->
+  <div id="addCatModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 w-full max-w-md space-y-4">
+      <h3 class="text-lg font-bold">Add Expense Category</h3>
+      <form onsubmit="addCategory(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Category Name</label>
+          <input id="newCatName" type="text" required placeholder="e.g., Internet, Medicine" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Default Monthly Budget (USD)</label>
+          <input id="newCatBudget" type="number" step="0.01" min="0" required placeholder="e.g., 100" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeAddCatModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-semibold">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_CATEGORIES = [
+      { id: "food", name: "Food and Groceries", defaultBudget: 450 },
+      { id: "dine_out", name: "Dine Out", defaultBudget: 200 },
+      { id: "power", name: "Power", defaultBudget: 180 },
+      { id: "gas", name: "Gas", defaultBudget: 100 },
+      { id: "emergency", name: "Emergency", defaultBudget: 300 },
+      { id: "transport", name: "Transport and Fare", defaultBudget: 150 }
+    ];
+
+    const TREND_COLORS = [
+      "#3b82f6", "#f59e0b", "#ef4444", "#10b981", "#06b6d4", "#a855f7", "#ec4899", "#84cc16"
+    ];
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    let activeMonth = todayStr.slice(0, 7);
+    let fxRate = parseFloat(localStorage.getItem("fxRate_USD_PHP")) || 64.36;
+    let categories = JSON.parse(localStorage.getItem("mtdCategories")) || [...DEFAULT_CATEGORIES];
+    let monthlyBudgets = JSON.parse(localStorage.getItem("mtdMonthlyBudgets")) || {};
+    let dailyExpenses = JSON.parse(localStorage.getItem("mtdDailyExpenses")) || [];
+    let flightLog = JSON.parse(localStorage.getItem("majMnlFlightLog")) || [
+      { date: "2027-01-01", fare: 1155.00, note: "Benchmark fare" }
+    ];
+    let chart;
+    let trendChart;
+
+    document.getElementById("monthPicker").value = activeMonth;
+    document.getElementById("dailyDate").value = todayStr;
+
+    function showToast(msg) {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.classList.remove("hidden");
+      setTimeout(() => toast.classList.add("hidden"), 2800);
+    }
+
+    function getPreviousMonth(monthStr) {
+      const [year, month] = monthStr.split("-").map(Number);
+      const d = new Date(year, month - 2, 1);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    }
+
+    function copyPreviousMonthBudget() {
+      const prevMonth = getPreviousMonth(activeMonth);
+      if (!monthlyBudgets[activeMonth]) monthlyBudgets[activeMonth] = {};
+      categories.forEach(cat => {
+        monthlyBudgets[activeMonth][cat.id] = getBudgetFor(prevMonth, cat.id);
+      });
+      saveState();
+      renderAll();
+      showToast(`Copied budgets from ${prevMonth} into ${activeMonth}!`);
+    }
+
+    function saveState() {
+      localStorage.setItem("mtdCategories", JSON.stringify(categories));
+      localStorage.setItem("mtdMonthlyBudgets", JSON.stringify(monthlyBudgets));
+      localStorage.setItem("mtdDailyExpenses", JSON.stringify(dailyExpenses));
+      localStorage.setItem("majMnlFlightLog", JSON.stringify(flightLog));
+      localStorage.setItem("fxRate_USD_PHP", fxRate.toString());
+    }
+
+    function getBudgetFor(month, catId) {
+      if (monthlyBudgets[month] && monthlyBudgets[month][catId] !== undefined) {
+        return monthlyBudgets[month][catId];
+      }
+      const cat = categories.find(c => c.id === catId);
+      return cat ? cat.defaultBudget : 0;
+    }
+
+    function setBudgetFor(catId, val) {
+      const num = parseFloat(val);
+      if (isNaN(num) || num < 0) return;
+      if (!monthlyBudgets[activeMonth]) monthlyBudgets[activeMonth] = {};
+      monthlyBudgets[activeMonth][catId] = num;
+      saveState();
+      renderAll();
+    }
+
+    function changeMonth(newMonth) {
+      if (!newMonth) return;
+      activeMonth = newMonth;
+      renderAll();
+    }
+
+    async function fetchFxRate() {
+      document.getElementById("fxUpdated").textContent = "Fetching live rate...";
+      try {
+        const res = await fetch("https://open.er-api.com/v6/latest/USD");
+        const data = await res.json();
+        if (data && data.rates && data.rates.PHP) {
+          fxRate = parseFloat(data.rates.PHP.toFixed(2));
+          saveState();
+          document.getElementById("fxUpdated").textContent = "Updated: " + new Date().toLocaleDateString();
+          renderAll();
+          return;
+        }
+      } catch (e) {}
+      document.getElementById("fxUpdated").textContent = "Offline fallback (₱" + fxRate.toFixed(2) + ")";
+      renderAll();
+    }
+
+    function renderTrends() {
+      const monthsSet = new Set(dailyExpenses.map(e => e.date.slice(0, 7)));
+      const months = Array.from(monthsSet).sort();
+      document.getElementById("trendMonthsCount").textContent = `${months.length} ${months.length === 1 ? "month" : "months"}`;
+
+      const emptyEl = document.getElementById("trendEmptyState");
+      const containerEl = document.getElementById("trendChartContainer");
+      const badgesEl = document.getElementById("trendBadges");
+      const thead = document.getElementById("trendTableHead");
+      const tbody = document.getElementById("trendTableBody");
+
+      if (months.length === 0) {
+        emptyEl.classList.remove("hidden");
+        containerEl.classList.add("hidden");
+        badgesEl.innerHTML = "";
+        thead.innerHTML = "";
+        tbody.innerHTML = "";
+        if (trendChart) { trendChart.destroy(); trendChart = null; }
+        return;
+      }
+
+      emptyEl.classList.add("hidden");
+      containerEl.classList.remove("hidden");
+
+      const datasets = categories.map((cat, idx) => {
+        const data = months.map(m =>
+          dailyExpenses
+            .filter(e => e.catId === cat.id && e.date.startsWith(m))
+            .reduce((s, e) => s + e.amount, 0)
+        );
+        const color = TREND_COLORS[idx % TREND_COLORS.length];
+        return {
+          label: cat.name,
+          data,
+          borderColor: color,
+          backgroundColor: color,
+          tension: 0.25,
+          fill: false,
+          pointRadius: 4,
+          pointHoverRadius: 6
+        };
+      });
+
+      const ctx = document.getElementById("trendChart").getContext("2d");
+      if (trendChart) trendChart.destroy();
+      trendChart = new Chart(ctx, {
+        type: "line",
+        data: { labels: months, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          scales: {
+            x: { ticks: { color: "#cbd5e1", font: { size: 11 } }, grid: { color: "#1e293b" } },
+            y: {
+              beginAtZero: true,
+              ticks: {
+                color: "#cbd5e1",
+                font: { size: 11 },
+                callback: v => "$" + v
+              },
+              grid: { color: "#1e293b" }
+            }
+          },
+          plugins: {
+            legend: { position: "bottom", labels: { color: "#cbd5e1", font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: ctx => `${ctx.dataset.label}: $${ctx.parsed.y.toFixed(2)}`
+              }
+            }
+          }
+        }
+      });
+
+      // Trend direction badges (compare latest month vs previous month)
+      badgesEl.innerHTML = datasets.map(ds => {
+        const vals = ds.data;
+        const latest = vals[vals.length - 1] || 0;
+        const totalAll = vals.reduce((s, v) => s + v, 0);
+        let badge = `<span class="text-slate-400">Total: $${totalAll.toFixed(2)}</span>`;
+        if (vals.length >= 2) {
+          const prev = vals[vals.length - 2] || 0;
+          const diff = latest - prev;
+          if (diff > 0.01) {
+            badge = `<span class="text-rose-400 font-semibold">↗ Increasing (+$${diff.toFixed(2)})</span>`;
+          } else if (diff < -0.01) {
+            badge = `<span class="text-emerald-400 font-semibold">↘ Decreasing (-$${Math.abs(diff).toFixed(2)})</span>`;
+          } else {
+            badge = `<span class="text-sky-400 font-semibold">→ Steady ($0.00)</span>`;
+          }
+        }
+        return `
+          <div class="bg-slate-800/70 border border-slate-700/80 rounded-xl px-3 py-2 flex items-center justify-between text-xs">
+            <span class="flex items-center gap-2 font-medium text-white">
+              <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${ds.borderColor}"></span>
+              ${ds.label}
+            </span>
+            ${badge}
+          </div>
+        `;
+      }).join("");
+
+      // Accumulated month-by-month table
+      thead.innerHTML = `<tr><th class="py-2 pr-3">Category</th>${months.map(m => `<th class="py-2 pr-3">${m}</th>`).join("")}<th class="py-2 text-right">Accumulated Total</th></tr>`;
+      tbody.innerHTML = datasets.map(ds => {
+        const sum = ds.data.reduce((s, v) => s + v, 0);
+        return `
+          <tr>
+            <td class="py-2 pr-3 font-medium text-white">${ds.label}</td>
+            ${ds.data.map(v => `<td class="py-2 pr-3 text-slate-300">$${v.toFixed(2)}</td>`).join("")}
+            <td class="py-2 text-right font-semibold text-amber-300">$${sum.toFixed(2)}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderAll() {
+      document.getElementById("fxRateDisplay").textContent = "₱" + fxRate.toFixed(2);
+      document.getElementById("logMonthLabel").textContent = activeMonth;
+
+      const sel = document.getElementById("dailyCategory");
+      const prevSel = sel.value;
+      sel.innerHTML = categories.map(c => `<option value="${c.id}">${c.name}</option>`).join("");
+      if (categories.some(c => c.id === prevSel)) sel.value = prevSel;
+
+      const monthEntries = dailyExpenses.filter(e => e.date.startsWith(activeMonth)).sort((a, b) => b.date.localeCompare(a.date));
+
+      let totalBudget = 0;
+      let totalActual = 0;
+      const chartLabels = [];
+      const chartBudgets = [];
+      const chartActuals = [];
+      const overCategories = [];
+
+      const tbody = document.getElementById("budgetTableBody");
+      tbody.innerHTML = "";
+
+      categories.forEach(cat => {
+        const budget = getBudgetFor(activeMonth, cat.id);
+        const actual = monthEntries.filter(e => e.catId === cat.id).reduce((s, e) => s + e.amount, 0);
+        const remaining = budget - actual;
+
+        totalBudget += budget;
+        totalActual += actual;
+        chartLabels.push(cat.name);
+        chartBudgets.push(budget);
+        chartActuals.push(actual);
+        if (actual > budget) overCategories.push(`${cat.name} (+$${(actual - budget).toFixed(2)})`);
+
+        const remColor = remaining >= 0 ? "text-emerald-400" : "text-rose-400 font-semibold";
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td class="py-2.5 pr-3 font-medium text-white">${cat.name}</td>
+          <td class="py-2.5 pr-3">
+            <input type="number" step="0.01" min="0" value="${budget}" onchange="setBudgetFor('${cat.id}', this.value)"
+              class="w-24 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-white text-xs" />
+          </td>
+          <td class="py-2.5 pr-3 text-amber-300 font-semibold">$${actual.toFixed(2)}</td>
+          <td class="py-2.5 pr-3 text-slate-300">₱${(actual * fxRate).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+          <td class="py-2.5 pr-3 ${remColor}">${remaining >= 0 ? "$" + remaining.toFixed(2) : "-$" + Math.abs(remaining).toFixed(2)}</td>
+          <td class="py-2 text-right">
+            <button onclick="deleteCategory('${cat.id}')" class="text-xs text-rose-400 hover:text-rose-300">Delete</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      const totalRemaining = totalBudget - totalActual;
+      const pctUsed = totalBudget > 0 ? ((totalActual / totalBudget) * 100).toFixed(1) : "0.0";
+
+      document.getElementById("totalBudgetUsd").textContent = "$" + totalBudget.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      document.getElementById("totalBudgetPhp").textContent = "₱" + (totalBudget * fxRate).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      document.getElementById("totalActualUsd").textContent = "$" + totalActual.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      document.getElementById("totalActualPhp").textContent = "₱" + (totalActual * fxRate).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      const remEl = document.getElementById("totalRemainingUsd");
+      remEl.textContent = totalRemaining >= 0 ? "$" + totalRemaining.toFixed(2) : "-$" + Math.abs(totalRemaining).toFixed(2);
+      remEl.className = "text-2xl font-bold mt-1 " + (totalRemaining >= 0 ? "text-emerald-400" : "text-rose-400");
+      document.getElementById("totalRemainingPct").textContent = `${pctUsed}% of budget used`;
+
+      const emCat = categories.find(c => c.name.toLowerCase().includes("emergency"));
+      const emMtd = emCat ? monthEntries.filter(e => e.catId === emCat.id).reduce((s, e) => s + e.amount, 0) : 0;
+      const emBudget = emCat ? getBudgetFor(activeMonth, emCat.id) : 0;
+      document.getElementById("emergencyMtdUsd").textContent = "$" + emMtd.toFixed(2);
+      document.getElementById("emergencyMtdShare").textContent = emBudget > 0 ? `${((emMtd / emBudget) * 100).toFixed(1)}% of $${emBudget.toFixed(0)} budget` : "Set budget";
+
+      const logBody = document.getElementById("dailyLogBody");
+      document.getElementById("logCount").textContent = `${monthEntries.length} ${monthEntries.length === 1 ? "entry" : "entries"}`;
+      if (monthEntries.length === 0) {
+        logBody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-slate-500 text-xs">No daily expenses logged for ${activeMonth} yet.</td></tr>`;
+      } else {
+        logBody.innerHTML = monthEntries.map(e => {
+          const catName = categories.find(c => c.id === e.catId)?.name || "Deleted Category";
+          return `
+            <tr>
+              <td class="py-2 pr-3 text-slate-300">${e.date}</td>
+              <td class="py-2 pr-3 text-white font-medium">${catName}</td>
+              <td class="py-2 pr-3 text-slate-400">${e.note || "—"}</td>
+              <td class="py-2 pr-3 text-amber-300">$${e.amount.toFixed(2)}</td>
+              <td class="py-2 pr-3 text-emerald-400">₱${(e.amount * fxRate).toFixed(2)}</td>
+              <td class="py-2 text-right"><button onclick="deleteDailyEntry(${e.id})" class="text-xs text-rose-400 hover:text-rose-300">Delete</button></td>
+            </tr>
+          `;
+        }).join("");
+      }
+
+      const latestFare = flightLog[0]?.fare || 1155;
+      document.getElementById("flightUsd").textContent = "$" + latestFare.toFixed(2);
+      document.getElementById("flightPhp").textContent = "₱" + (latestFare * fxRate).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      document.getElementById("flightHistory").innerHTML = flightLog.map(f =>
+        `<li class="flex justify-between border-b border-slate-800/70 pb-1"><span>${f.date} ${f.note ? "(" + f.note + ")" : ""}</span><span class="font-semibold text-white">$${f.fare.toFixed(2)}</span></li>`
+      ).join("");
+
+      document.getElementById("analysisText").innerHTML = `
+        <p>• <strong>Month-to-Date Status (${activeMonth}):</strong> You have spent <strong>$${totalActual.toFixed(2)}</strong> out of your <strong>$${totalBudget.toFixed(2)}</strong> monthly budget (<strong>${pctUsed}%</strong> used).</p>
+        <p>• <strong>Over-Budget Alerts:</strong> ${overCategories.length ? `<span class="text-rose-400">${overCategories.join(", ")}</span>` : `<span class="text-emerald-400">All categories are currently within budget.</span>`}</p>
+        <p>• <strong>Flight Goal (03.28.2027):</strong> Current logged United Airlines MAJ → MNL fare is <strong>$${latestFare.toFixed(2)}</strong> (<strong>₱${(latestFare * fxRate).toLocaleString("en-PH", { maximumFractionDigits: 0 })}</strong>).</p>
+      `;
+
+      const ctx = document.getElementById("budgetChart").getContext("2d");
+      if (chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: chartLabels,
+          datasets: [
+            { label: "Budget ($)", data: chartBudgets, backgroundColor: "#3b82f6", borderRadius: 6 },
+            { label: "Actual MTD ($)", data: chartActuals, backgroundColor: "#f59e0b", borderRadius: 6 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { ticks: { color: "#cbd5e1", font: { size: 10 } }, grid: { display: false } },
+            y: { ticks: { color: "#cbd5e1", font: { size: 10 } }, grid: { color: "#1e293b" } }
+          },
+          plugins: {
+            legend: { position: "bottom", labels: { color: "#cbd5e1", font: { size: 11 } } }
+          }
+        }
+      });
+
+      renderTrends();
+    }
+
+    function logDailyExpense(e) {
+      e.preventDefault();
+      const date = document.getElementById("dailyDate").value;
+      const catId = document.getElementById("dailyCategory").value;
+      const amount = parseFloat(document.getElementById("dailyAmount").value);
+      const note = document.getElementById("dailyNote").value.trim();
+      if (!date || !catId || isNaN(amount) || amount <= 0) return;
+
+      dailyExpenses.push({ id: Date.now(), date, catId, amount, note });
+      activeMonth = date.slice(0, 7);
+      document.getElementById("monthPicker").value = activeMonth;
+      saveState();
+      renderAll();
+      document.getElementById("dailyAmount").value = "";
+      document.getElementById("dailyNote").value = "";
+    }
+
+    function deleteDailyEntry(id) {
+      dailyExpenses = dailyExpenses.filter(e => e.id !== id);
+      saveState();
+      renderAll();
+    }
+
+    function openAddCatModal() { document.getElementById("addCatModal").classList.remove("hidden"); }
+    function closeAddCatModal() { document.getElementById("addCatModal").classList.add("hidden"); }
+
+    function addCategory(e) {
+      e.preventDefault();
+      const name = document.getElementById("newCatName").value.trim();
+      const defaultBudget = parseFloat(document.getElementById("newCatBudget").value);
+      if (!name || isNaN(defaultBudget)) return;
+      const id = "cat_" + Date.now();
+      categories.push({ id, name, defaultBudget });
+      if (!monthlyBudgets[activeMonth]) monthlyBudgets[activeMonth] = {};
+      monthlyBudgets[activeMonth][id] = defaultBudget;
+      saveState();
+      renderAll();
+      e.target.reset();
+      closeAddCatModal();
+    }
+
+    function deleteCategory(id) {
+      categories = categories.filter(c => c.id !== id);
+      saveState();
+      renderAll();
+    }
+
+    function resetDefaults() {
+      categories = [...DEFAULT_CATEGORIES];
+      monthlyBudgets = {};
+      saveState();
+      renderAll();
+    }
+
+    function updateFlightFare(e) {
+      e.preventDefault();
+      const fare = parseFloat(document.getElementById("flightInput").value);
+      if (isNaN(fare) || fare <= 0) return;
+      flightLog.unshift({ date: new Date().toISOString().slice(0, 10), fare, note: "Manual check" });
+      saveState();
+      renderAll();
+      e.target.reset();
+    }
+
+    function sendChat(e) {
+      e.preventDefault();
+      const input = document.getElementById("chatInput");
+      const msg = input.value.trim();
+      if (!msg) return;
+      const log = document.getElementById("chatLog");
+      log.innerHTML += `<div class="text-slate-200"><strong>You:</strong> ${msg}</div>`;
+      input.value = "";
+
+      const avatar = document.getElementById("botAvatar");
+      avatar.classList.add("bot-talk");
+
+      const monthEntries = dailyExpenses.filter(x => x.date.startsWith(activeMonth));
+      const totalBudget = categories.reduce((s, c) => s + getBudgetFor(activeMonth, c.id), 0);
+      const totalActual = monthEntries.reduce((s, x) => s + x.amount, 0);
+      const rem = totalBudget - totalActual;
+      const latestFare = flightLog[0]?.fare || 1155;
+      const q = msg.toLowerCase();
+
+      let reply = `For ${activeMonth}, your total budget is $${totalBudget.toFixed(2)} and your MTD actual is $${totalActual.toFixed(2)} (${rem >= 0 ? "$" + rem.toFixed(2) + " remaining" : "$" + Math.abs(rem).toFixed(2) + " over"}).`;
+      if (q.includes("trend") || q.includes("increase")) {
+        const months = Array.from(new Set(dailyExpenses.map(x => x.date.slice(0, 7)))).sort();
+        if (months.length < 2) {
+          reply = `You have ${months.length} month(s) of logged expenses so far. Log expenses in at least 2 months so I can compare whether categories are increasing.`;
+        } else {
+          const last = months[months.length - 1];
+          const prev = months[months.length - 2];
+          const rising = categories.filter(c => {
+            const lSum = dailyExpenses.filter(x => x.catId === c.id && x.date.startsWith(last)).reduce((s, x) => s + x.amount, 0);
+            const pSum = dailyExpenses.filter(x => x.catId === c.id && x.date.startsWith(prev)).reduce((s, x) => s + x.amount, 0);
+            return lSum > pSum;
+          }).map(c => c.name);
+          reply = rising.length ? `From ${prev} to ${last}, spending increased in: ${rising.join(", ")}.` : `From ${prev} to ${last}, none of your categories increased in spending!`;
+        }
+      } else if (q.includes("over")) {
+        const overs = categories.filter(c => {
+          const act = monthEntries.filter(x => x.catId === c.id).reduce((s, x) => s + x.amount, 0);
+          return act > getBudgetFor(activeMonth, c.id);
+        }).map(c => c.name);
+        reply = overs.length ? `Over budget in ${activeMonth}: ${overs.join(", ")}.` : `Good news—none of your categories are over budget for ${activeMonth}!`;
+      } else if (q.includes("flight") || q.includes("united")) {
+        reply = `Your logged United Airlines MAJ → MNL fare for 03.28.2027 is $${latestFare.toFixed(2)} (₱${(latestFare * fxRate).toFixed(2)}).`;
+      } else if (q.includes("rate") || q.includes("php")) {
+        reply = `Current USD to PHP rate in the app is ₱${fxRate.toFixed(2)} per $1 USD.`;
+      }
+
+      setTimeout(() => {
+        log.innerHTML += `<div class="text-sky-300"><strong>Coach:</strong> ${reply}</div>`;
+        log.scrollTop = log.scrollHeight;
+        setTimeout(() => avatar.classList.remove("bot-talk"), 1200);
+      }, 300);
+    }
+
+    renderAll();
+    fetchFxRate();
+  </script>
+</body>
+</html>
